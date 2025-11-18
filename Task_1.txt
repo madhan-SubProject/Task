@@ -1,0 +1,104 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+
+public class DataObject
+{
+    public int Input { get; set; }
+}
+
+public class Result
+{
+    public int Output { get; set; }
+}
+
+public class WorkerProcessor
+{
+    private readonly TimeSpan _timeout;
+
+    public WorkerProcessor(TimeSpan? timeout = null)
+    {
+     
+        _timeout = timeout ?? TimeSpan.FromSeconds(2);
+    }
+
+    public Result Process(DataObject data)
+    {
+        
+        using (var cts = new CancellationTokenSource(_timeout))
+        {
+            try
+            {
+             
+                var task = Task.Run(() => DoWork(data, cts.Token), cts.Token);
+
+               
+                task.Wait(cts.Token);
+
+                return task.Result;
+            }
+            catch (OperationCanceledException)
+            {
+                throw new TimeoutException($"Processing of data {data} took longer than {_timeout.TotalMilliseconds} ms.");
+            }
+            catch (AggregateException ae) when (ae.InnerException is OperationCanceledException)
+            {
+               
+                throw new TimeoutException($"Processing of data {data} took longer than {_timeout.TotalMilliseconds} ms.");
+            }
+        }
+    }
+
+    private Result DoWork(DataObject data, CancellationToken cancellationToken)
+    {
+                int steps = 10;
+        for (int i = 0; i < steps; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+          
+            Thread.Sleep(200); 
+        }
+
+        return new Result
+        {
+            Output = data.Input * 2
+        };
+    }
+}
+
+Unit Testing
+
+
+using System;
+using NUnit.Framework;
+
+[TestFixture]
+public class WorkerProcessorTests
+{
+    [Test]
+    public void Process_CompletesWithinTimeout_ReturnsCorrectResult()
+    {
+ 
+        var processor = new WorkerProcessor(TimeSpan.FromSeconds(2));
+        var data = new DataObject { Input = 5 };
+
+ 
+        var result = processor.Process(data);
+
+
+        Assert.NotNull(result);
+        Assert.AreEqual(10, result.Output);
+    }
+
+    [Test]
+    public void Process_ExceedsTimeout_ThrowsTimeoutException()
+    {
+        
+        var processor = new WorkerProcessor(TimeSpan.FromMilliseconds(500));
+
+        var data = new DataObject { Input = 5 };
+
+     
+        Assert.Throws<TimeoutException>(() => processor.Process(data));
+    }
+}
